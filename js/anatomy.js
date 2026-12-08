@@ -34,7 +34,13 @@ export const PATTERNS = {
   calf: { label: 'Extension de cheville', d: '<path d="M4.5 19.5h15"/><path d="M12 16.5V6.5M9 9.5l3-3 3 3"/><path d="M8.5 16.5h7"/>' },
   core: { label: 'Gainage', d: '<rect x="4" y="10.5" width="16" height="4" rx="2"/><path d="M4.5 19.5h15M8 7.5h8"/>' },
   crunch: { label: 'Flexion du tronc', d: '<path d="M5 18.5h7a7 7 0 0 0 7-7V6"/><path d="M16 8.5L19 5.5l3 3" transform="translate(-1 0)"/>' },
+  roll: { label: 'Enroulement vertébral', d: '<path d="M6.5 18A7 7 0 1 1 17.5 18"/><path d="M14.5 17.5l3 .7.6-3"/><path d="M4.5 20.5h15"/>' },
+  circle: { label: 'Cercle de jambe', d: '<path d="M18.5 12A6.5 6.5 0 1 1 15 6.2"/><path d="M12.5 4.5l2.7 1.7-1.4 2.8"/><circle cx="12" cy="12" r="1.2" class="f"/>' },
+  backExt: { label: 'Extension du dos', d: '<path d="M4.5 19.5h15"/><path d="M5 16.5h7.5c3.5 0 6-2.5 6-6.5"/><path d="M16 8.5l2.5-2.5L21 8.5"/>' },
 };
+
+// Catégories d'exercices (filtre en plus des groupes musculaires).
+export const CATEGORIES = { muscu: 'Musculation', pilates: 'Pilates' };
 
 // Formes : [muscle, type, ...géométrie] ; type c = cercle, e = ellipse, r = rectangle arrondi, p = tracé.
 const FRONT = [

@@ -2,8 +2,13 @@
 
 const E = (id, name, primary, secondary, pattern, extra = {}) => ({
   id: 'ex-' + id, name, primary, secondary, pattern,
-  bodyweight: false, rest: 120, builtin: true, ...extra,
+  bodyweight: false, rest: 120, builtin: true, mode: 'reps', category: 'muscu', ...extra,
 });
+
+// Pilates : au sol, au poids du corps, repos courts.
+const PIL = (id, name, primary, secondary, pattern, extra = {}) =>
+  E('pil-' + id, name, primary, secondary, pattern, { bodyweight: true, rest: 30, category: 'pilates', ...extra });
+const TIMED = { mode: 'time' };
 
 export const SEED_EXERCISES = [
   E('bench', 'Développé couché', ['pecs'], ['delts', 'triceps'], 'pushH', { rest: 150 }),
@@ -32,9 +37,30 @@ export const SEED_EXERCISES = [
   E('hammer-curl', 'Curl marteau', ['biceps', 'forearms'], [], 'elbowFlex', { rest: 75 }),
   E('pushdown', 'Extension triceps poulie', ['triceps'], [], 'elbowExt', { rest: 75 }),
   E('skullcrusher', 'Barre au front', ['triceps'], [], 'elbowExt', { rest: 90 }),
-  E('plank', 'Gainage (secondes)', ['abs'], ['obliques', 'delts'], 'core', { bodyweight: true, rest: 60 }),
+  E('plank', 'Gainage (planche)', ['abs'], ['obliques', 'delts'], 'core', { bodyweight: true, rest: 60, ...TIMED }),
   E('crunch', 'Crunch', ['abs'], ['obliques'], 'crunch', { bodyweight: true, rest: 60 }),
   E('hanging-leg-raise', 'Relevés de jambes suspendu', ['abs'], ['obliques', 'forearms'], 'crunch', { bodyweight: true, rest: 75 }),
+
+  PIL('hundred', 'Le Cent (Hundred)', ['abs'], ['obliques', 'delts'], 'crunch', TIMED),
+  PIL('roll-up', 'Enroulé (Roll up)', ['abs'], ['lowerback', 'hamstrings'], 'roll'),
+  PIL('roll-over', 'Roll over', ['abs'], ['lowerback', 'hamstrings'], 'roll'),
+  PIL('rolling-ball', 'Rouler comme une balle', ['abs'], ['lowerback'], 'roll'),
+  PIL('leg-circles', 'Cercles de jambe', ['abs'], ['quads', 'glutes'], 'circle'),
+  PIL('single-leg-stretch', 'Étirement d’une jambe', ['abs'], ['obliques', 'quads'], 'crunch'),
+  PIL('double-leg-stretch', 'Étirement des deux jambes', ['abs'], ['obliques', 'delts'], 'crunch'),
+  PIL('criss-cross', 'Criss-cross', ['obliques', 'abs'], [], 'crunch'),
+  PIL('spine-stretch', 'Étirement de la colonne', ['lowerback'], ['hamstrings', 'abs'], 'roll'),
+  PIL('saw', 'La scie', ['obliques'], ['lowerback', 'hamstrings'], 'roll'),
+  PIL('swan', 'Le cygne', ['lowerback'], ['glutes', 'delts'], 'backExt'),
+  PIL('swimming', 'Nage (Swimming)', ['lowerback', 'glutes'], ['delts', 'hamstrings'], 'backExt', TIMED),
+  PIL('teaser', 'Teaser', ['abs'], ['quads', 'lowerback'], 'crunch'),
+  PIL('shoulder-bridge', 'Pont d’épaules', ['glutes', 'hamstrings'], ['lowerback', 'abs'], 'hipExt'),
+  PIL('side-kick', 'Battements latéraux', ['glutes'], ['obliques', 'quads'], 'circle'),
+  PIL('clam', 'Coquillage (Clam)', ['glutes'], [], 'circle'),
+  PIL('side-plank', 'Planche latérale', ['obliques'], ['abs', 'delts'], 'core', TIMED),
+  PIL('leg-pull-front', 'Planche jambe levée', ['abs', 'glutes'], ['delts', 'hamstrings'], 'core'),
+  PIL('dead-bug', 'Dead bug', ['abs'], ['obliques'], 'core'),
+  PIL('bird-dog', 'Bird dog', ['lowerback', 'glutes'], ['abs', 'delts'], 'backExt'),
 ];
 
 const T = (key, name, items) => ({
@@ -58,6 +84,14 @@ export const TEMPLATE_PACKS = {
     templates: [
       T('fa', 'Full body A', [['squat', 3], ['bench', 3], ['barbell-row', 3], ['ohp', 3], ['plank', 3]]),
       T('fb', 'Full body B', [['deadlift', 3], ['incline-db', 3], ['lat-pulldown', 3], ['lunge', 3], ['db-curl', 3]]),
+    ],
+  },
+  pilates: {
+    label: 'Pilates au sol',
+    desc: '1 séance de Pilates, gainage et mobilité',
+    templates: [
+      T('pil', 'Pilates', [['pil-hundred', 1], ['pil-roll-up', 2], ['pil-single-leg-stretch', 2], ['pil-double-leg-stretch', 2],
+        ['pil-criss-cross', 2], ['pil-shoulder-bridge', 2], ['pil-swimming', 2], ['pil-side-plank', 2]]),
     ],
   },
 };

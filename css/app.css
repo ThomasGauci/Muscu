@@ -648,6 +648,7 @@ html.flash .view::after {
 .ob-dots span.on { background: var(--accent); }
 .ob-logo { width: 64px; height: 64px; border-radius: 20px; display: grid; place-items: center; background: var(--accent); color: var(--accent-ink); box-shadow: 0 14px 34px -12px rgba(198, 242, 92, 0.6); margin-top: 8px; }
 .ob-logo .ic { width: 34px; height: 34px; stroke-width: 2.2; }
+.ob-brand { width: 84px; height: 84px; border-radius: 22px; margin-top: 8px; box-shadow: 0 18px 40px -14px rgba(198, 242, 92, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.08); }
 .ob-feats, .ob-steps { list-style: none; margin: 4px 0 8px; padding: 0; display: grid; gap: 10px; }
 .ob-feats li { display: flex; gap: 14px; align-items: flex-start; padding: 12px 14px; border-radius: 16px; background: var(--glass); border: 1px solid var(--stroke); }
 .ob-feats .ic { color: var(--accent); margin-top: 2px; }
@@ -675,3 +676,5 @@ html.flash .view::after {
 @media (prefers-reduced-transparency: reduce) {
   .card, .stat, .wk-head, .sub-head, .tabbar, .sheet, .toast { background-color: #17191e; -webkit-backdrop-filter: none; backdrop-filter: none; }
 }
+.about-brand { display: flex; flex-direction: column; align-items: center; gap: 8px; margin: 18px 0 6px; }
+.about-brand img { border-radius: 11px; opacity: 0.9; }

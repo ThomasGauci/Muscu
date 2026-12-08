@@ -66,9 +66,21 @@ export function fmtVolume(kg) {
   return nf.format(Math.round(kg)) + ' kg';
 }
 
-export function fmtSet(s, bodyweight) {
+// Durée d'une série : « 45 s », « 1:30 », « 2 min ».
+export function fmtSecs(sec) {
+  const s = Math.max(0, Math.round(sec || 0));
+  if (s < 60) return `${s} s`;
+  const m = Math.floor(s / 60), r = s % 60;
+  return r ? `${m}:${String(r).padStart(2, '0')}` : `${m} min`;
+}
+
+// Texte d'une série selon l'exercice (`ex` : l'exercice, peut être absent).
+export function fmtSet(s, ex) {
+  if (ex?.mode === 'time') {
+    return fmtSecs(s.secs) + (s.weight ? ` · +${fmtNum(s.weight)} kg` : '');
+  }
   const r = s.reps ?? 0;
-  if (bodyweight) return (s.weight ? `+${fmtNum(s.weight)} kg × ` : '') + `${r}` + (s.weight ? '' : ' rép.');
+  if (ex?.bodyweight) return (s.weight ? `+${fmtNum(s.weight)} kg × ` : '') + `${r}` + (s.weight ? '' : ' rép.');
   return `${fmtNum(s.weight ?? 0)} kg × ${r}`;
 }
 

@@ -1,7 +1,7 @@
 // Service worker : met l'application en cache pour un fonctionnement 100 % hors connexion.
 // Pour publier une mise à jour, modifiez VERSION : l'ancien cache est alors remplacé.
 // Les données (IndexedDB) ne sont jamais touchées par ce fichier.
-const VERSION = '1.0.0';
+const VERSION = '1.1.2';
 const CACHE = `muscu-${VERSION}`;
 const ASSETS = [
   './',
@@ -21,6 +21,7 @@ const ASSETS = [
   './icons/icon-192.png',
   './icons/icon-512.png',
   './icons/apple-touch-icon.png',
+  './icons/logo.svg',
 ];
 const DEV = ['localhost', '127.0.0.1'].includes(self.location.hostname);
 

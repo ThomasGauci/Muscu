@@ -149,7 +149,10 @@ export const sessionById = (id) => state.sessions.find((s) => s.id === id) || nu
 export const doneSessions = () =>
   state.sessions.filter((s) => s.status === 'done').sort((a, b) => b.startedAt - a.startedAt);
 
-export const newSet = (weight = null, reps = null) => ({ id: uid(), weight, reps, done: false, doneAt: null });
+export const newSet = (weight = null, reps = null, secs = null) => ({ id: uid(), weight, reps, secs, done: false, doneAt: null });
+
+// Exercice mesuré en durée (secondes) plutôt qu'en répétitions.
+export const isTimed = (ex) => ex?.mode === 'time';
 
 export const newEntry = (exerciseId, nSets = 3) => ({
   uid: uid(), exerciseId, note: '',
@@ -160,20 +163,22 @@ export const newEntry = (exerciseId, nSets = 3) => ({
 export const doneSets = (entry) => entry.sets.filter((s) => s.done);
 
 export function setStats(sets) {
-  let maxWeight = 0, totalReps = 0, volume = 0, e1rm = 0, maxReps = 0;
+  let maxWeight = 0, totalReps = 0, volume = 0, e1rm = 0, maxReps = 0, maxSecs = 0, totalSecs = 0;
   for (const s of sets) {
-    const w = s.weight || 0, r = s.reps || 0;
+    const w = s.weight || 0, r = s.reps || 0, sec = s.secs || 0;
     if (w > maxWeight) maxWeight = w;
     if (r > maxReps) maxReps = r;
+    if (sec > maxSecs) maxSecs = sec;
+    totalSecs += sec;
     totalReps += r;
     volume += w * r;
     if (w > 0 && r > 0) e1rm = Math.max(e1rm, w * (1 + r / 30));
   }
-  return { maxWeight, totalReps, volume, e1rm, maxReps, count: sets.length };
+  return { maxWeight, totalReps, volume, e1rm, maxReps, maxSecs, totalSecs, count: sets.length };
 }
 
 export function sessionStats(s) {
-  let sets = 0, volume = 0, exercises = 0, reps = 0;
+  let sets = 0, volume = 0, exercises = 0, reps = 0, secs = 0;
   for (const e of s.exercises) {
     const d = doneSets(e);
     if (d.length) exercises++;
@@ -181,9 +186,10 @@ export function sessionStats(s) {
     const st = setStats(d);
     volume += st.volume;
     reps += st.totalReps;
+    secs += st.totalSecs || 0;
   }
   const duration = (s.endedAt || Date.now()) - s.startedAt;
-  return { sets, volume, exercises, reps, duration };
+  return { sets, volume, exercises, reps, secs, duration };
 }
 
 // Dernière séance terminée contenant cet exercice (avant `before`, hors séance exclue).
@@ -218,9 +224,11 @@ export function exercisesWithHistory() {
 
 export function records(exerciseId, before = Infinity) {
   const hist = exerciseHistory(exerciseId).filter((h) => h.date < before);
-  const r = { heaviest: null, e1rm: null, maxReps: null, volume: null, sessions: hist.length };
+  const r = { heaviest: null, e1rm: null, maxReps: null, volume: null, longest: null, totalSecs: null, sessions: hist.length };
   for (const h of hist) {
+    if (h.totalSecs && (!r.totalSecs || h.totalSecs > r.totalSecs.value)) r.totalSecs = { value: h.totalSecs, date: h.date, sessionId: h.sessionId };
     for (const s of h.sets) {
+      if (s.secs && (!r.longest || s.secs > r.longest.secs)) r.longest = { secs: s.secs, weight: s.weight || 0, date: h.date, sessionId: h.sessionId };
       const w = s.weight || 0, reps = s.reps || 0;
       if (!r.heaviest || w > r.heaviest.weight || (w === r.heaviest.weight && reps > r.heaviest.reps)) {
         r.heaviest = { weight: w, reps, date: h.date, sessionId: h.sessionId };
@@ -249,6 +257,11 @@ export function sessionRecords(s) {
     const st = setStats(sets);
     const ex = exById(e.exerciseId);
     if (!ex) continue;
+    if (isTimed(ex)) {
+      if (prev.longest && st.maxSecs > prev.longest.secs) out.push({ ex, kind: 'secs', value: st.maxSecs, prev: prev.longest.secs });
+      else if (prev.totalSecs && st.totalSecs > prev.totalSecs.value) out.push({ ex, kind: 'totalSecs', value: st.totalSecs, prev: prev.totalSecs.value });
+      continue;
+    }
     if (!ex.bodyweight && prev.heaviest && st.maxWeight > prev.heaviest.weight) {
       out.push({ ex, kind: 'weight', value: st.maxWeight, prev: prev.heaviest.weight });
     } else if (prev.maxReps && st.maxReps > prev.maxReps.reps && (ex.bodyweight || st.maxWeight >= prev.maxReps.weight)) {

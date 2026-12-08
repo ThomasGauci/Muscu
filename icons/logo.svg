@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1c1f26"/>
+      <stop offset="1" stop-color="#0a0b0e"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.84" cy="0.1" r="0.75">
+      <stop offset="0" stop-color="#c6f25c" stop-opacity="0.3"/>
+      <stop offset="1" stop-color="#c6f25c" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="kb" gradientUnits="userSpaceOnUse" x1="0" y1="104" x2="0" y2="446">
+      <stop offset="0" stop-color="#e6ff94"/>
+      <stop offset="1" stop-color="#9bdc45"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" fill="url(#bg)"/>
+  <rect width="512" height="512" fill="url(#glow)"/>
+  <!-- Kettlebell : anse + corps -->
+  <circle cx="256" cy="182" r="78" fill="none" stroke="url(#kb)" stroke-width="44"/>
+  <circle cx="256" cy="318" r="128" fill="url(#kb)"/>
+  <!-- Éclair : l'énergie de la séance -->
+  <path d="M278 232 L208 336 H254 L238 408 L308 298 H262 Z" fill="#12160b"/>
+</svg>

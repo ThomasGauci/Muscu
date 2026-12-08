@@ -55,12 +55,16 @@ export function parseBackup(text) {
   if (v > SCHEMA_VERSION) {
     throw new Error('Cette sauvegarde vient d’une version plus récente de l’app. Mettez l’app à jour puis réessayez.');
   }
-  const d = migrateData(o.data, v);
-  const okList = (l, keys) => Array.isArray(l) && l.every((x) => x && keys.every((k) => k in x));
-  if (!okList(d.exercises, ['id', 'name']) || !okList(d.templates, ['id', 'name'])
-      || !okList(d.sessions, ['id', 'startedAt', 'exercises'])) {
-    throw new Error('Sauvegarde incomplète ou endommagée : aucune donnée n’a été modifiée.');
+  const damaged = () => new Error('Sauvegarde incomplète ou endommagée : aucune donnée n’a été modifiée.');
+  const okList = (l, keys) => Array.isArray(l) && l.every((x) => x && typeof x === 'object' && keys.every((k) => k in x));
+  const raw = o.data;
+  if (!okList(raw.exercises, ['id', 'name']) || !okList(raw.templates, ['id', 'name'])
+      || !okList(raw.sessions, ['id', 'startedAt', 'exercises'])
+      || !raw.sessions.every((s) => Array.isArray(s.exercises) && s.exercises.every((e) => e && Array.isArray(e.sets)))) {
+    throw damaged();
   }
+  let d;
+  try { d = migrateData(raw, v); } catch { throw damaged(); }
   return {
     data: d,
     exportedAt: o.exportedAt,
@@ -94,7 +98,7 @@ export function mergeData(incoming) {
 }
 
 export async function exportCSV() {
-  const rows = [['date', 'heure', 'seance', 'exercice', 'serie', 'charge_kg', 'repetitions', 'poids_du_corps', 'volume_kg', 'note']];
+  const rows = [['date', 'heure', 'seance', 'exercice', 'serie', 'charge_kg', 'repetitions', 'duree_s', 'poids_du_corps', 'volume_kg', 'note']];
   const q = (v) => {
     const s = String(v ?? '');
     return /[;"\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
@@ -110,7 +114,7 @@ export async function exportCSV() {
       for (const st of e.sets) {
         if (!st.done) continue;
         n++;
-        rows.push([date, time, s.name, ex?.name ?? 'Exercice supprimé', n, num(st.weight), st.reps ?? '',
+        rows.push([date, time, s.name, ex?.name ?? 'Exercice supprimé', n, num(st.weight), st.reps ?? '', st.secs ?? '',
           ex?.bodyweight ? 'oui' : 'non', num((st.weight || 0) * (st.reps || 0)), n === 1 ? e.note : '']);
       }
     }

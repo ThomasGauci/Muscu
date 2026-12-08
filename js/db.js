@@ -1,10 +1,11 @@
 // Couche de stockage : IndexedDB, migrations de structure et de données.
 // Toutes les écritures passent par ce module et sont journalisées dans "outbox",
 // ce qui prépare une future synchronisation (voir sync.js).
+import { SEED_EXERCISES } from './seed.js';
 
 const DB_NAME = 'muscu';
 const DB_VERSION = 1;            // version de la structure IndexedDB (stores, index)
-export const SCHEMA_VERSION = 1; // version du format des données (exports JSON compris)
+export const SCHEMA_VERSION = 2; // version du format des données (exports JSON compris)
 
 const DATA_STORES = ['exercises', 'templates', 'sessions'];
 const OUTBOX_MAX = 5000;
@@ -27,7 +28,35 @@ function upgrade(db, oldVersion) {
 // Migrations de données : MIGRATIONS[n] transforme des données version n-1 en version n.
 // Elles servent au démarrage (données locales) et à l'import d'une ancienne sauvegarde.
 const MIGRATIONS = {
-  // 2: (data) => { data.sessions.forEach(s => { s.rpe ??= null; }); return data; },
+  // v2 : exercices mesurés en durée, catégorie (musculation / Pilates), nouveaux exercices de Pilates.
+  2: (data) => {
+    const now = Date.now();
+    for (const ex of data.exercises) {
+      ex.mode ??= 'reps';
+      ex.category ??= 'muscu';
+      if (ex.id === 'ex-plank') {
+        ex.mode = 'time';
+        if (ex.name === 'Gainage (secondes)') ex.name = 'Gainage (planche)';
+        ex.updatedAt = now;
+      }
+    }
+    // Les séries de gainage stockaient les secondes dans « reps » : on les déplace.
+    const timed = new Set(data.exercises.filter((e) => e.mode === 'time').map((e) => e.id));
+    for (const s of data.sessions) {
+      for (const e of s.exercises || []) {
+        for (const st of e.sets || []) {
+          st.secs ??= null;
+          if (timed.has(e.exerciseId) && st.secs == null && st.reps != null) { st.secs = st.reps; st.reps = null; }
+        }
+      }
+    }
+    // Ajoute les exercices de la bibliothèque qui manquent (Pilates…), sans toucher aux existants.
+    if (data.exercises.some((e) => e.builtin)) {
+      const have = new Set(data.exercises.map((e) => e.id));
+      for (const ex of SEED_EXERCISES) if (!have.has(ex.id)) data.exercises.push({ ...ex, createdAt: now, updatedAt: now });
+    }
+    return data;
+  },
 };
 
 export function migrateData(data, fromVersion) {

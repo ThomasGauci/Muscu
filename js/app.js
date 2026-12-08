@@ -1,17 +1,17 @@
 import * as S from './store.js';
 import { isPersisted, requestPersistence } from './db.js';
 import {
-  esc, icon, fmtNum, fmtInput, parseNum, fmtVolume, fmtSet, fmtDate, fmtDateLong, fmtTime, fmtMonth,
+  esc, icon, fmtNum, fmtInput, parseNum, fmtVolume, fmtSet, fmtSecs, fmtDate, fmtDateLong, fmtTime, fmtMonth,
   relDay, fmtDuration, fmtClock, openSheet, actionSheet, confirmSheet, promptSheet, toast, closeAllSheets,
 } from './ui.js';
-import { bodySvg, patternSvg, MUSCLES, GROUPS, PATTERNS, muscleList } from './anatomy.js';
+import { bodySvg, patternSvg, MUSCLES, GROUPS, PATTERNS, CATEGORIES, muscleList } from './anatomy.js';
 import { timer, configure as configureTimer, unlockAudio, canVibrate } from './timer.js';
 import { drawChart } from './charts.js';
 import { exportJSON, exportCSV, parseBackup, mergeData } from './backup.js';
 import { sync } from './sync.js';
 import { TEMPLATE_PACKS } from './seed.js';
 
-const APP_VERSION = '1.0.0';
+const APP_VERSION = '1.1.2';
 const { state } = S;
 const view = document.getElementById('view');
 const root = document.documentElement;
@@ -92,6 +92,13 @@ const pageHead = (title, eyebrow = '', right = settingsBtn()) => `
 const miniBody = (ex) => bodySvg(ex?.primary || [], ex?.secondary || [], { labels: false, cls: 'mini' });
 const exName = (id) => S.exById(id)?.name ?? 'Exercice supprimé';
 const plural = (n, w) => `${n} ${w}${n > 1 ? 's' : ''}`;
+const { isTimed } = S;
+// Volume (kg) ou, pour un travail uniquement en durée, temps d'effort cumulé.
+const workIsTime = (st) => !st.volume && (st.secs ?? st.totalSecs) > 0;
+const fmtWork = (st) => workIsTime(st) ? fmtSecs(st.secs ?? st.totalSecs) : fmtVolume(st.volume);
+const workTile = (st) => statTile(workIsTime(st) ? 'Temps d’effort' : 'Volume', fmtWork(st));
+// Série remplie (valeurs saisies) mais pas forcément validée.
+const isFilled = (x, ex) => (isTimed(ex) ? x.secs > 0 : !!x.reps && (x.weight != null || !!ex?.bodyweight));
 
 // ---------------------------------------------------------------------------
 // Onglet Séance
@@ -177,7 +184,7 @@ function sessionCard(s, withRepeat = false) {
         <span class="sess-name">${esc(s.name)}</span>
         <span class="sess-meta">${esc(fmtDate(s.startedAt, { weekday: 'long' }))} · ${fmtDuration(st.duration)} · ${plural(st.sets, 'série')}</span>
       </span>
-      <span class="sess-vol">${fmtVolume(st.volume)}</span>
+      <span class="sess-vol">${fmtWork(st)}</span>
       ${icon('chevR', 'dim')}
     </button>
     ${withRepeat ? `<button class="btn sm block" data-a="duplicateSession" data-id="${s.id}">${icon('copy')}Refaire cette séance</button>` : ''}
@@ -247,7 +254,7 @@ function renderEntry(s, en, idx, mode) {
   const rest = ex.rest || state.settings.restDefault;
   const rows = en.sets.map((st, j) => {
     const prev = en.sets[j - 1];
-    const ph = last?.sets[j] || (prev && (prev.weight != null || prev.reps != null) ? prev : null) || last?.sets.at(-1) || null;
+    const ph = last?.sets[j] || (prev && (prev.weight != null || prev.reps != null || prev.secs != null) ? prev : null) || last?.sets.at(-1) || null;
     return setRowHTML(st, j, idx, ex, ph);
   }).join('');
   const allDone = en.sets.length > 0 && en.sets.every((x) => x.done);
@@ -257,7 +264,7 @@ function renderEntry(s, en, idx, mode) {
   <div class="ex-head">
     <div class="ex-title">
       <h2>${esc(ex.name)}</h2>
-      <p class="ex-meta">${ex.bodyweight ? 'Poids du corps · ' : ''}Repos ${fmtClock(rest * 1000)}</p>
+      <p class="ex-meta">${ex.category === 'pilates' ? 'Pilates · ' : ''}${isTimed(ex) ? 'En durée · ' : ex.bodyweight ? 'Poids du corps · ' : ''}Repos ${fmtClock(rest * 1000)}</p>
     </div>
     <button class="icon-btn" data-a="entryMenu" data-i="${idx}" aria-label="Options de l’exercice">${icon('more')}</button>
   </div>
@@ -274,13 +281,13 @@ function renderEntry(s, en, idx, mode) {
   <div class="card ex-last">
     <div class="label">${icon('history')}${last ? `Dernière fois · ${esc(relDay(last.session.startedAt))}` : 'Dernière fois'}</div>
     ${last
-      ? `<div class="last-sets">${last.sets.map((x) => `<span class="pill">${esc(fmtSet(x, ex.bodyweight))}</span>`).join('')}</div>`
+      ? `<div class="last-sets">${last.sets.map((x) => `<span class="pill">${esc(fmtSet(x, ex))}</span>`).join('')}</div>`
       : '<p class="muted small">Première fois : aucune donnée précédente pour cet exercice.</p>'}
   </div>
 
   <div class="card sets">
     <div class="sets-head" aria-hidden="true">
-      <span>Série</span><span>${ex.bodyweight ? 'Lest (kg)' : 'Charge (kg)'}</span><span>Rép.</span><span></span><span></span>
+      <span>Série</span><span>${ex.bodyweight || isTimed(ex) ? 'Lest (kg)' : 'Charge (kg)'}</span><span>${isTimed(ex) ? 'Durée (s)' : 'Rép.'}</span><span></span><span></span>
     </div>
     ${rows || '<p class="muted small center pad">Aucune série pour l’instant.</p>'}
     <button class="btn ghost block add-set" data-a="addSet" data-i="${idx}">${icon('plus')}Ajouter une série</button>
@@ -297,17 +304,18 @@ function renderEntry(s, en, idx, mode) {
 }
 
 function setRowHTML(st, j, i, ex, ph) {
-  const phW = ph?.weight != null ? fmtInput(ph.weight) : (ex.bodyweight ? '0' : 'kg');
-  const phR = ph?.reps != null ? String(ph.reps) : 'rép.';
-  const lab = ex.bodyweight ? 'Lest' : 'Charge';
+  const timed = isTimed(ex);
+  const phW = ph?.weight != null ? fmtInput(ph.weight) : (ex.bodyweight || timed ? '0' : 'kg');
+  const phR = timed ? (ph?.secs != null ? String(ph.secs) : 's') : (ph?.reps != null ? String(ph.reps) : 'rép.');
+  const lab = ex.bodyweight || timed ? 'Lest' : 'Charge';
   return `<div class="set-row ${st.done ? 'done' : ''}">
     <span class="set-num">${j + 1}</span>
     <input class="num" type="text" inputmode="decimal" autocomplete="off" enterkeyhint="next"
       data-in="weight" data-i="${i}" data-j="${j}" value="${esc(fmtInput(st.weight))}" placeholder="${esc(phW)}"
       aria-label="${lab} de la série ${j + 1}, en kilos">
     <input class="num" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" enterkeyhint="done"
-      data-in="reps" data-i="${i}" data-j="${j}" value="${st.reps ?? ''}" placeholder="${esc(phR)}"
-      aria-label="Répétitions de la série ${j + 1}">
+      data-in="${timed ? 'secs' : 'reps'}" data-i="${i}" data-j="${j}" value="${(timed ? st.secs : st.reps) ?? ''}" placeholder="${esc(phR)}"
+      aria-label="${timed ? 'Durée en secondes' : 'Répétitions'} de la série ${j + 1}">
     <button class="check ${st.done ? 'on' : ''}" data-a="toggleSet" data-i="${i}" data-j="${j}"
       aria-pressed="${st.done}" aria-label="${st.done ? 'Annuler la validation' : 'Valider'} de la série ${j + 1}">${icon('check')}</button>
     <button class="icon-btn sm ghost" data-a="setMenu" data-i="${i}" data-j="${j}" aria-label="Options de la série ${j + 1}">${icon('more')}</button>
@@ -336,6 +344,14 @@ IN.reps = (d, t) => {
   st.reps = n == null ? null : Math.round(n);
   S.saveSession(s);
 };
+IN.secs = (d, t) => {
+  const s = curSession();
+  const st = s?.exercises[+d.i]?.sets[+d.j];
+  if (!st) return;
+  const n = parseNum(t.value);
+  st.secs = n == null ? null : Math.round(n);
+  S.saveSession(s);
+};
 IN.note = (d, t) => {
   const s = curSession();
   if (!s?.exercises[+d.i]) return;
@@ -351,13 +367,20 @@ A.toggleSet = (d, b) => {
   if (!st.done) {
     const [wIn, rIn] = b.closest('.set-row').querySelectorAll('input');
     if (st.weight == null) st.weight = parseNum(wIn.placeholder);
-    if (st.reps == null) st.reps = parseNum(rIn.placeholder);
-    if (!st.reps) { st.reps = null; toast('Indiquez le nombre de répétitions'); rIn.focus(); return; }
-    if (st.weight == null) {
-      if (ex?.bodyweight) st.weight = 0;
-      else { toast('Indiquez la charge (0 si aucune)'); wIn.focus(); return; }
+    if (isTimed(ex)) {
+      if (st.secs == null) st.secs = parseNum(rIn.placeholder);
+      if (!st.secs) { st.secs = null; toast('Indiquez la durée en secondes'); rIn.focus(); return; }
+      st.secs = Math.round(st.secs);
+      st.weight ??= 0;
+    } else {
+      if (st.reps == null) st.reps = parseNum(rIn.placeholder);
+      if (!st.reps) { st.reps = null; toast('Indiquez le nombre de répétitions'); rIn.focus(); return; }
+      if (st.weight == null) {
+        if (ex?.bodyweight) st.weight = 0;
+        else { toast('Indiquez la charge (0 si aucune)'); wIn.focus(); return; }
+      }
+      st.reps = Math.round(st.reps);
     }
-    st.reps = Math.round(st.reps);
     st.done = true;
     st.doneAt = Date.now();
     S.saveSession(s, true);
@@ -377,7 +400,7 @@ A.addSet = (d) => {
   const s = curSession();
   const en = s.exercises[+d.i];
   const lastSet = en.sets.at(-1);
-  en.sets.push(S.newSet(lastSet?.weight ?? null, lastSet?.reps ?? null));
+  en.sets.push(S.newSet(lastSet?.weight ?? null, lastSet?.reps ?? null, lastSet?.secs ?? null));
   S.saveSession(s, true);
   render();
 };
@@ -391,7 +414,7 @@ A.setMenu = (d) => {
     items: [
       { label: 'Dupliquer la série', icon: 'copy', fn: () => {
         const src = en.sets[j];
-        en.sets.splice(j + 1, 0, S.newSet(src.weight, src.reps));
+        en.sets.splice(j + 1, 0, S.newSet(src.weight, src.reps, src.secs ?? null));
         S.saveSession(s, true); render();
       } },
       { label: 'Supprimer la série', icon: 'trash', danger: true, fn: () => {
@@ -572,7 +595,7 @@ A.duplicateSession = async (d) => {
   const src = S.sessionById(d.id);
   if (!src || !(await guardActive())) return;
   const entries = src.exercises.filter((e) => S.exById(e.exerciseId)).map((e) => {
-    const sets = S.doneSets(e).map((x) => S.newSet(x.weight, x.reps));
+    const sets = S.doneSets(e).map((x) => S.newSet(x.weight, x.reps, x.secs ?? null));
     return { ...S.newEntry(e.exerciseId, 3), sets: sets.length ? sets : S.newEntry(e.exerciseId, 3).sets };
   });
   createSession(src.name, entries, src.templateId);
@@ -586,7 +609,7 @@ A.finishSession = () => {
   const st = S.sessionStats(s);
   const pendingFilled = s.exercises.reduce((a, e) => {
     const ex = S.exById(e.exerciseId);
-    return a + e.sets.filter((x) => !x.done && x.reps && (x.weight != null || ex?.bodyweight)).length;
+    return a + e.sets.filter((x) => !x.done && isFilled(x, ex)).length;
   }, 0);
   if (!st.sets && !pendingFilled) {
     confirmSheet({
@@ -605,7 +628,7 @@ A.finishSession = () => {
       <div class="stats3">
         ${statTile('Durée', fmtDuration(st.duration))}
         ${statTile('Séries validées', st.sets)}
-        ${statTile('Volume', fmtVolume(st.volume))}
+        ${workTile(st)}
       </div>
       ${pendingFilled ? `
         <label class="switch-row">
@@ -627,11 +650,11 @@ async function completeSession(s, validateFilled) {
   for (const e of s.exercises) {
     const ex = S.exById(e.exerciseId);
     for (const x of e.sets) {
-      if (!x.done && validateFilled && x.reps && (x.weight != null || ex?.bodyweight)) {
+      if (!x.done && validateFilled && isFilled(x, ex)) {
         x.weight ??= 0; x.done = true; x.doneAt = now;
       }
     }
-    e.sets = e.sets.filter((x) => x.done || x.reps != null || x.weight != null);
+    e.sets = e.sets.filter((x) => x.done || x.reps != null || x.weight != null || x.secs != null);
   }
   s.exercises = s.exercises.filter((e) => e.sets.length);
   s.status = 'done';
@@ -654,7 +677,7 @@ function showSummary(s) {
       <div class="stats3">
         ${statTile('Durée', fmtDuration(st.duration))}
         ${statTile('Séries', st.sets)}
-        ${statTile('Volume', fmtVolume(st.volume))}
+        ${workTile(st)}
       </div>
       ${prs.length ? `<div class="pr-list">${prs.map(prHTML).join('')}</div>` : '<p class="hint">Continuez : chaque séance enrichit vos courbes de progression.</p>'}`,
     footer: `<button class="btn primary block" data-sa="progress">${icon('chart')}Voir ma progression</button>
@@ -669,6 +692,8 @@ function showSummary(s) {
 function prHTML(p) {
   const what = p.kind === 'weight' ? `${fmtNum(p.value)} kg (avant ${fmtNum(p.prev)} kg)`
     : p.kind === 'reps' ? `${p.value} répétitions (avant ${p.prev})`
+    : p.kind === 'secs' ? `${fmtSecs(p.value)} tenus (avant ${fmtSecs(p.prev)})`
+    : p.kind === 'totalSecs' ? `${fmtSecs(p.value)} au total (avant ${fmtSecs(p.prev)})`
     : `${fmtVolume(p.value)} de volume (avant ${fmtVolume(p.prev)})`;
   return `<div class="pr">${icon('trophy')}<div><b>${esc(p.ex.name)}</b><span>${esc(what)}</span></div></div>`;
 }
@@ -792,6 +817,8 @@ timer.on(updateTimerUI);
 // ---------------------------------------------------------------------------
 // Choix et gestion des exercices
 // ---------------------------------------------------------------------------
+const exSub = (ex) => [muscleList(ex.primary), ex.category === 'pilates' ? 'Pilates' : '', isTimed(ex) ? 'En durée' : ex.bodyweight ? 'Poids du corps' : '']
+  .filter(Boolean).join(' · ');
 const norm = (s) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 
 function filterExercises(q, g) {
@@ -799,6 +826,7 @@ function filterExercises(q, g) {
   const muscles = GROUPS[g]?.muscles;
   return state.exercises
     .filter((e) => !e.archived)
+    .filter((e) => (g === 'pilates' ? e.category === 'pilates' : true))
     .filter((e) => !nq || norm(e.name).includes(nq))
     .filter((e) => !muscles || e.primary?.some((m) => muscles.includes(m)))
     .sort((a, b) => a.name.localeCompare(b.name, 'fr'));
@@ -806,6 +834,7 @@ function filterExercises(q, g) {
 
 const groupChips = (active, attr) =>
   `<button class="chip ${active === 'all' ? 'on' : ''}" ${attr}="all">Tous</button>` +
+  `<button class="chip ${active === 'pilates' ? 'on' : ''}" ${attr}="pilates">Pilates</button>` +
   Object.entries(GROUPS).map(([k, g]) => `<button class="chip ${active === k ? 'on' : ''}" ${attr}="${k}">${g.label}</button>`).join('');
 
 function pickExercises({ title = 'Ajouter des exercices', onDone }) {
@@ -817,7 +846,7 @@ function pickExercises({ title = 'Ajouter des exercices', onDone }) {
       const k = selected.indexOf(ex.id);
       return `<button class="pick-row ${k >= 0 ? 'on' : ''}" data-sa="toggle" data-id="${ex.id}" aria-pressed="${k >= 0}">
         ${miniBody(ex)}
-        <span class="pick-txt"><span class="pick-name">${esc(ex.name)}</span><span class="pick-sub">${esc(muscleList(ex.primary))}</span></span>
+        <span class="pick-txt"><span class="pick-name">${esc(ex.name)}</span><span class="pick-sub">${esc(exSub(ex))}</span></span>
         <span class="pick-check">${k >= 0 ? k + 1 : ''}</span>
       </button>`;
     }).join('');
@@ -861,8 +890,11 @@ function pickExercises({ title = 'Ajouter des exercices', onDone }) {
 function openExerciseEditor(ex, onSaved, prefillName = '') {
   const isNew = !ex;
   const draft = ex ? structuredClone(ex) : {
-    id: S.uid(), name: prefillName, primary: [], secondary: [], pattern: 'pushH', bodyweight: false, rest: null,
+    id: S.uid(), name: prefillName, primary: [], secondary: [], pattern: 'pushH', bodyweight: false, rest: null, mode: 'reps', category: 'muscu',
   };
+  draft.mode ??= 'reps';
+  draft.category ??= 'muscu';
+  const modeLocked = !isNew && S.exerciseUsage(draft.id) > 0;
   const chip = (attr, k, label, on) => `<button class="chip ${on ? 'on' : ''}" data-sa="${attr}" data-k="${k}">${label}</button>`;
   const restChoices = [[0, 'Par défaut'], [60, '1:00'], [90, '1:30'], [120, '2:00'], [150, '2:30'], [180, '3:00'], [240, '4:00']];
   openSheet({
@@ -878,6 +910,11 @@ function openExerciseEditor(ex, onSaved, prefillName = '') {
         <div class="chips wrap">${Object.entries(MUSCLES).map(([k, l]) => chip('sec', k, l, draft.secondary.includes(k))).join('')}</div></div>
       <div class="field"><span>Type de mouvement</span>
         <div class="chips wrap">${Object.entries(PATTERNS).map(([k, p]) => `<button class="chip icon-chip ${draft.pattern === k ? 'on' : ''}" data-sa="pat" data-k="${k}">${patternSvg(k)}${p.label}</button>`).join('')}</div></div>
+      <div class="field"><span>Mesure des séries</span>
+        <div class="seg">${[['reps', 'Répétitions'], ['time', 'Durée (secondes)']].map(([k, l]) => `<button class="${draft.mode === k ? 'on' : ''}" data-sa="mode" data-k="${k}" ${modeLocked ? 'disabled' : ''}>${l}</button>`).join('')}</div>
+        <small class="hint">${modeLocked ? 'Cet exercice figure déjà dans des séances : sa mesure ne peut plus changer.' : 'En durée : chaque série se note en secondes (gainage, Pilates, isométrie…).'}</small></div>
+      <div class="field"><span>Catégorie</span>
+        <div class="chips wrap">${Object.entries(CATEGORIES).map(([k, l]) => chip('cat', k, l, draft.category === k)).join('')}</div></div>
       <label class="switch-row"><span>Exercice au poids du corps<small>La charge saisie devient un lest facultatif.</small></span>
         <input type="checkbox" class="switch" id="exBw" ${draft.bodyweight ? 'checked' : ''}></label>
       <div class="field"><span>Repos après chaque série</span>
@@ -886,6 +923,8 @@ function openExerciseEditor(ex, onSaved, prefillName = '') {
     actions: {
       pri: (d, b, api) => toggleMuscle(api, 'primary', 'secondary', d.k),
       sec: (d, b, api) => toggleMuscle(api, 'secondary', 'primary', d.k),
+      mode: (d, b, api) => { if (modeLocked) return; draft.mode = d.k; api.qa('[data-sa="mode"]').forEach((c) => c.classList.toggle('on', c.dataset.k === d.k)); },
+      cat: (d, b, api) => { draft.category = d.k; api.qa('[data-sa="cat"]').forEach((c) => c.classList.toggle('on', c.dataset.k === d.k)); },
       pat: (d, b, api) => { draft.pattern = d.k; api.qa('[data-sa="pat"]').forEach((c) => c.classList.toggle('on', c.dataset.k === d.k)); },
       rest: (d, b, api) => { draft.rest = +d.k || null; api.qa('[data-sa="rest"]').forEach((c) => c.classList.toggle('on', +c.dataset.k === (draft.rest || 0))); },
       save: async (d, b, api) => {
@@ -931,12 +970,13 @@ function openExerciseDetail(id) {
           <div class="pattern-chip">${patternSvg(ex.pattern)}<span>${esc(PATTERNS[ex.pattern]?.label ?? '')}</span></div>
           <div class="fact"><span class="label">Principaux</span><span>${esc(muscleList(ex.primary))}</span></div>
           ${ex.secondary?.length ? `<div class="fact"><span class="label">Secondaires</span><span class="muted">${esc(muscleList(ex.secondary))}</span></div>` : ''}
-          <div class="fact"><span class="label">Repos</span><span>${fmtClock((ex.rest || state.settings.restDefault) * 1000)}${ex.bodyweight ? ' · Poids du corps' : ''}</span></div>
+          <div class="fact"><span class="label">Mesure</span><span>${isTimed(ex) ? 'Durée (secondes)' : 'Répétitions'}${ex.bodyweight ? ' · Poids du corps' : ''}${ex.category === 'pilates' ? ' · Pilates' : ''}</span></div>
+          <div class="fact"><span class="label">Repos</span><span>${fmtClock((ex.rest || state.settings.restDefault) * 1000)}</span></div>
         </div>
       </div>
       ${rec.sessions ? `<h3 class="sub">Records personnels</h3>${recordsHTML(ex, rec)}` : '<p class="hint">Aucune séance enregistrée avec cet exercice pour le moment.</p>'}
       ${last ? `<h3 class="sub">Dernière fois · ${esc(relDay(last.session.startedAt))}</h3>
-        <div class="last-sets">${last.sets.map((x) => `<span class="pill">${esc(fmtSet(x, ex.bodyweight))}</span>`).join('')}</div>` : ''}`,
+        <div class="last-sets">${last.sets.map((x) => `<span class="pill">${esc(fmtSet(x, ex))}</span>`).join('')}</div>` : ''}`,
     footer: `
       ${rec.sessions ? `<button class="btn primary block" data-sa="progress">${icon('chart')}Voir la progression</button>` : ''}
       <div class="row2">
@@ -972,6 +1012,12 @@ function openExerciseDetail(id) {
 
 function recordsHTML(ex, rec) {
   const tiles = [];
+  if (isTimed(ex)) {
+    if (rec.longest) tiles.push(statTile('Durée max', fmtSecs(rec.longest.secs), `${rec.longest.weight ? `avec ${fmtNum(rec.longest.weight)} kg · ` : ''}${fmtDate(rec.longest.date)}`));
+    if (rec.totalSecs) tiles.push(statTile('Meilleur total', fmtSecs(rec.totalSecs.value), `en une séance · ${fmtDate(rec.totalSecs.date)}`));
+    tiles.push(statTile('Séances', rec.sessions, 'avec cet exercice'));
+    return `<div class="rec-grid">${tiles.join('')}</div>`;
+  }
   if (!ex.bodyweight || rec.heaviest?.weight) {
     tiles.push(statTile('Charge max', `${fmtNum(rec.heaviest.weight)} kg`, `× ${rec.heaviest.reps} · ${fmtDate(rec.heaviest.date)}`));
   }
@@ -1084,7 +1130,7 @@ function exListHTML() {
       ${miniBody(ex)}
       <span class="ex-row-txt">
         <span class="ex-row-name">${esc(ex.name)}</span>
-        <span class="ex-row-sub">${esc(muscleList(ex.primary))}${ex.bodyweight ? ' · Poids du corps' : ''}</span>
+        <span class="ex-row-sub">${esc(exSub(ex))}</span>
       </span>
       <span class="ex-row-last">${last.has(ex.id) ? esc(relDay(last.get(ex.id))) : ''}</span>
       ${icon('chevR', 'dim')}
@@ -1109,6 +1155,7 @@ A.exDetail = (d) => openExerciseDetail(d.id);
 // ---------------------------------------------------------------------------
 const PERIODS = [['1m', '1 mois', 31], ['3m', '3 mois', 92], ['6m', '6 mois', 183], ['1y', '1 an', 366], ['all', 'Tout', Infinity]];
 const METRICS = [['weight', 'Charge max'], ['reps', 'Répétitions'], ['volume', 'Volume']];
+const METRICS_TIME = [['secs', 'Durée max'], ['totalSecs', 'Durée totale']];
 
 function periodStart(p) {
   const days = PERIODS.find((x) => x[0] === p)?.[2] ?? 92;
@@ -1128,32 +1175,34 @@ function renderProgress() {
   let exId = nav.progressEx;
   if (!withHist.some((x) => x.ex.id === exId)) exId = withHist[0].ex.id;
   const ex = S.exById(exId);
-  const metric = nav.metric || (ex.bodyweight ? 'reps' : 'weight');
+  const timed = isTimed(ex);
+  const metrics = timed ? METRICS_TIME : METRICS;
+  const metric = metrics.some((m) => m[0] === nav.metric) ? nav.metric : (timed ? 'secs' : ex.bodyweight ? 'reps' : 'weight');
   const from = periodStart(nav.period);
   const hist = S.exerciseHistory(exId);
   const inPeriod = hist.filter((h) => h.date >= from);
-  const val = (h) => (metric === 'weight' ? h.maxWeight : metric === 'reps' ? h.totalReps : h.volume);
+  const val = (h) => ({ weight: h.maxWeight, reps: h.totalReps, volume: h.volume, secs: h.maxSecs, totalSecs: h.totalSecs }[metric]);
   const pts = inPeriod.map((h) => ({ x: h.date, y: val(h), h }));
   const rec = S.records(exId);
 
   const d30 = Date.now() - 30 * 86400000;
   const recent = S.doneSessions().filter((s) => s.startedAt >= d30).map(S.sessionStats);
-  const sum = recent.reduce((a, s) => ({ n: a.n + 1, sets: a.sets + s.sets, vol: a.vol + s.volume }), { n: 0, sets: 0, vol: 0 });
+  const sum = recent.reduce((a, s) => ({ n: a.n + 1, sets: a.sets + s.sets, volume: a.volume + s.volume, secs: a.secs + (s.secs || 0) }), { n: 0, sets: 0, volume: 0, secs: 0 });
 
   const unit = metric === 'reps' ? 'rép.' : 'kg';
-  const fmtVal = (v) => (metric === 'volume' ? fmtVolume(v) : `${fmtNum(v)} ${unit}`);
+  const fmtVal = (v) => (timed ? fmtSecs(v) : metric === 'volume' ? fmtVolume(v) : `${fmtNum(v)} ${unit}`);
   const trend = pts.length > 1 ? pts.at(-1).y - pts[0].y : 0;
 
   mounts.push(() => {
     const tip = document.getElementById('chartTip');
     drawChart(document.getElementById('chart'), pts, {
-      fmtY: (n) => (metric === 'volume' && n >= 1000 ? `${fmtNum(Math.round(n / 100) / 10)} t` : fmtNum(n)),
+      fmtY: (n) => (timed ? fmtSecs(n) : metric === 'volume' && n >= 1000 ? `${fmtNum(Math.round(n / 100) / 10)} t` : fmtNum(n)),
       fmtX: (t) => fmtDate(t),
       onSelect: (i) => {
         const p = pts[i];
         tip.innerHTML = `
           <div class="tip-top"><span class="tip-val">${esc(fmtVal(p.y))}</span><span class="tip-date">${esc(fmtDate(p.x, { weekday: 'short', day: 'numeric', month: 'long', year: 'numeric' }))}</span></div>
-          <div class="last-sets">${p.h.sets.map((x) => `<span class="pill">${esc(fmtSet(x, ex.bodyweight))}</span>`).join('')}</div>`;
+          <div class="last-sets">${p.h.sets.map((x) => `<span class="pill">${esc(fmtSet(x, ex))}</span>`).join('')}</div>`;
       },
     });
   });
@@ -1162,7 +1211,7 @@ function renderProgress() {
   <div class="stats3">
     ${statTile('Séances', sum.n)}
     ${statTile('Séries', sum.sets)}
-    ${statTile('Volume', fmtVolume(sum.vol))}
+    ${workTile(sum)}
   </div>
   <button class="card ex-pick" data-a="pickProgressEx">
     ${miniBody(ex)}
@@ -1170,12 +1219,12 @@ function renderProgress() {
     ${icon('chevD')}
   </button>
   <div class="seg" role="tablist" aria-label="Indicateur">
-    ${METRICS.map(([k, l]) => `<button class="${metric === k ? 'on' : ''}" data-a="metric" data-m="${k}" role="tab" aria-selected="${metric === k}">${l}</button>`).join('')}
+    ${metrics.map(([k, l]) => `<button class="${metric === k ? 'on' : ''}" data-a="metric" data-m="${k}" role="tab" aria-selected="${metric === k}">${l}</button>`).join('')}
   </div>
   <section class="card chart-card">
     <div class="chart-meta">
-      <span class="label">${esc(METRICS.find((m) => m[0] === metric)[1])}${metric === 'reps' ? ' par séance' : metric === 'volume' ? ' (charge × rép.)' : ' par séance'}</span>
-      ${pts.length > 1 ? `<span class="trend ${trend > 0 ? 'up' : trend < 0 ? 'down' : ''}" title="Évolution sur la période">${trend > 0 ? '+' : trend < 0 ? '−' : ''}${esc(metric === 'volume' ? fmtVolume(Math.abs(trend)) : `${fmtNum(Math.abs(trend))} ${unit}`)}</span>` : ''}
+      <span class="label">${esc(metrics.find((m) => m[0] === metric)[1])}${metric === 'volume' ? ' (charge × rép.)' : metric === 'secs' ? ' d’une série' : ' par séance'}</span>
+      ${pts.length > 1 ? `<span class="trend ${trend > 0 ? 'up' : trend < 0 ? 'down' : ''}" title="Évolution sur la période">${trend > 0 ? '+' : trend < 0 ? '−' : ''}${esc(timed ? fmtSecs(Math.abs(trend)) : metric === 'volume' ? fmtVolume(Math.abs(trend)) : `${fmtNum(Math.abs(trend))} ${unit}`)}</span>` : ''}
     </div>
     <div class="chart-tip" id="chartTip" aria-live="polite"></div>
     <div class="chart-box" id="chart"></div>
@@ -1188,7 +1237,7 @@ function renderProgress() {
     ${inPeriod.slice().reverse().map((h) => `
       <button class="hist-row" data-a="openHistory" data-id="${h.sessionId}">
         <span class="hist-date">${esc(fmtDate(h.date, { day: 'numeric', month: 'short' }))}</span>
-        <span class="last-sets">${h.sets.map((x) => `<span class="pill">${esc(fmtSet(x, ex.bodyweight))}</span>`).join('')}</span>
+        <span class="last-sets">${h.sets.map((x) => `<span class="pill">${esc(fmtSet(x, ex))}</span>`).join('')}</span>
         ${icon('chevR', 'dim')}
       </button>`).join('') || '<p class="muted small center pad">Aucune séance sur cette période.</p>'}
   </div>`;
@@ -1262,7 +1311,7 @@ function renderHistoryDetail(s) {
   <div class="stats3">
     ${statTile('Durée', fmtDuration(st.duration))}
     ${statTile('Séries', st.sets)}
-    ${statTile('Volume', fmtVolume(st.volume))}
+    ${workTile(st)}
   </div>
   ${prs.length ? `<div class="pr-list">${prs.map(prHTML).join('')}</div>` : ''}
   ${s.exercises.map((e) => {
@@ -1270,9 +1319,9 @@ function renderHistoryDetail(s) {
     const done = S.doneSets(e);
     return `<section class="card hx">
       <div class="hx-head">${miniBody(ex)}<div><h3>${esc(ex?.name ?? 'Exercice supprimé')}</h3>
-        <p class="muted small">${plural(done.length, 'série')} · ${fmtVolume(S.setStats(done).volume)}</p></div></div>
+        <p class="muted small">${plural(done.length, 'série')} · ${fmtWork(S.setStats(done))}</p></div></div>
       <div class="hx-sets">${e.sets.map((x, j) => `
-        <div class="hx-set ${x.done ? '' : 'undone'}"><span class="set-num">${j + 1}</span><span>${esc(fmtSet(x, ex?.bodyweight))}</span>${x.done ? '' : '<small>non validée</small>'}</div>`).join('')}</div>
+        <div class="hx-set ${x.done ? '' : 'undone'}"><span class="set-num">${j + 1}</span><span>${esc(fmtSet(x, ex))}</span>${x.done ? '' : '<small>non validée</small>'}</div>`).join('')}</div>
       ${e.note ? `<p class="hx-note">${icon('note')}<span>${esc(e.note)}</span></p>` : ''}
     </section>`;
   }).join('')}
@@ -1409,7 +1458,7 @@ A.settings = async () => {
       <p class="small muted">${plural(nDone, 'séance')} · ${plural(state.exercises.filter((e) => !e.archived).length, 'exercice')} · ${plural(state.templates.length, 'modèle')}</p>
       <button class="btn danger block" data-sa="erase">${icon('trash')}Effacer toutes les données</button>
     </section>
-    <p class="center small muted">Muscu · version ${APP_VERSION}</p>`;
+    <div class="about-brand"><img src="icons/logo.svg" alt="" width="40" height="40"><p class="small muted">Muscu · version ${APP_VERSION}</p></div>`;
 
   openSheet({
     title: 'Réglages',
@@ -1522,7 +1571,7 @@ function showOnboarding() {
   const dots = () => `<div class="ob-dots">${[0, 1, 2].map((i) => `<span class="${i === step ? 'on' : ''}"></span>`).join('')}</div>`;
   const steps = [
     () => `
-      <div class="ob-logo">${icon('dumbbell')}</div>
+      <img class="ob-brand" src="icons/logo.svg" alt="Logo Muscu" width="84" height="84">
       <h1>Votre carnet de musculation</h1>
       <p class="muted">Notez vos séries, gérez vos temps de repos et suivez votre progression. Tout fonctionne hors connexion.</p>
       <ul class="ob-feats">
