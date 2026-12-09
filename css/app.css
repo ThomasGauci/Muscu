@@ -678,3 +678,21 @@ html.flash .view::after {
 }
 .about-brand { display: flex; flex-direction: column; align-items: center; gap: 8px; margin: 18px 0 6px; }
 .about-brand img { border-radius: 11px; opacity: 0.9; }
+
+/* ---------- Modifier date et durée ---------- */
+.date-edit { display: inline-flex; align-items: center; gap: 7px; margin: 0 0 6px -8px; padding: 5px 10px 5px 8px; border-radius: 999px; font: inherit; font-size: 13px; font-weight: 600; color: var(--text-2); background: transparent; border: 1px solid transparent; transition: background .15s, border-color .15s; }
+.date-edit::first-letter { text-transform: uppercase; }
+.date-edit span::first-letter { text-transform: uppercase; }
+.date-edit .ic { width: 15px; height: 15px; flex: none; }
+.date-edit .ic:last-child { color: var(--accent); opacity: .85; }
+.date-edit:active { background: var(--glass-2); border-color: var(--stroke); }
+.stat-btn { text-align: left; font: inherit; color: inherit; cursor: pointer; }
+.stat-btn .stat-lab { display: inline-flex; align-items: center; gap: 5px; }
+.stat-btn .stat-lab .ic { width: 12px; height: 12px; color: var(--accent); }
+.stat-btn:active { background: var(--glass-2); }
+.unit-input { position: relative; display: block; }
+.unit-input .input { padding-right: 46px; }
+.unit-input > span { position: absolute; right: 14px; top: 50%; transform: translateY(-50%); color: var(--text-3); font-size: 14px; font-weight: 600; pointer-events: none; }
+.dur-row { margin: 0; }
+#sdEnd:empty { display: none; }
+input[type="date"].input, input[type="time"].input { min-height: 48px; -webkit-appearance: none; appearance: none; }

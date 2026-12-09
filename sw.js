@@ -1,7 +1,7 @@
 // Service worker : met l'application en cache pour un fonctionnement 100 % hors connexion.
 // Pour publier une mise à jour, modifiez VERSION : l'ancien cache est alors remplacé.
 // Les données (IndexedDB) ne sont jamais touchées par ce fichier.
-const VERSION = '1.1.2';
+const VERSION = '1.2.0';
 const CACHE = `muscu-${VERSION}`;
 const ASSETS = [
   './',

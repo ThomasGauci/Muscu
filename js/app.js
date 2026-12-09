@@ -11,7 +11,7 @@ import { exportJSON, exportCSV, parseBackup, mergeData } from './backup.js';
 import { sync } from './sync.js';
 import { TEMPLATE_PACKS } from './seed.js';
 
-const APP_VERSION = '1.1.2';
+const APP_VERSION = '1.2.0';
 const { state } = S;
 const view = document.getElementById('view');
 const root = document.documentElement;
@@ -459,7 +459,9 @@ A.sessionMenu = () => {
     { label: 'Réorganiser les exercices', icon: 'reorder', fn: () => openReorder(s) },
     { label: 'Enregistrer comme modèle', icon: 'copy', fn: () => saveAsTemplate(s) },
   ];
-  if (!live) items.push({ label: 'Modifier la date et la durée', icon: 'calendar', fn: () => editSessionDate(s) });
+  items.push(live
+    ? { label: 'Modifier l’heure de début', icon: 'calendar', fn: () => editSessionDate(s) }
+    : { label: 'Modifier la date et la durée', icon: 'calendar', fn: () => editSessionDate(s) });
   items.push(live
     ? { label: 'Abandonner la séance', icon: 'trash', danger: true, fn: () => abandonSession(s) }
     : { label: 'Supprimer la séance', icon: 'trash', danger: true, fn: () => deleteSessionFlow(s.id) });
@@ -1305,11 +1307,13 @@ function renderHistoryDetail(s) {
     <button class="icon-btn" data-a="histMenu" data-id="${s.id}" aria-label="Options">${icon('more')}</button>
   </header>
   <div class="detail-head">
-    <div class="eyebrow">${esc(fmtDateLong(s.startedAt))} · ${esc(fmtTime(s.startedAt))}</div>
+    <button class="date-edit" data-a="editDate" data-id="${s.id}" aria-label="Modifier la date et la durée">
+      ${icon('calendar')}<span>${esc(fmtDateLong(s.startedAt))} · ${esc(fmtTime(s.startedAt))}</span>${icon('edit')}</button>
     <h1>${esc(s.name)}</h1>
   </div>
   <div class="stats3">
-    ${statTile('Durée', fmtDuration(st.duration))}
+    <button class="stat stat-btn" data-a="editDate" data-id="${s.id}" aria-label="Modifier la durée : ${esc(fmtDuration(st.duration))}">
+      <span class="stat-val">${esc(fmtDuration(st.duration))}</span><span class="stat-lab">Durée ${icon('edit')}</span></button>
     ${statTile('Séries', st.sets)}
     ${workTile(st)}
   </div>
@@ -1337,6 +1341,7 @@ A.closeHistory = () => { nav.historyId = null; saveNav(); render(); };
 A.editSession = (d) => { nav.editId = d.id; saveNav(); render(); window.scrollTo(0, 0); };
 A.closeEdit = () => { nav.editId = null; saveNav(); render(); window.scrollTo(0, 0); };
 A.deleteSession = (d) => deleteSessionFlow(d.id);
+A.editDate = (d) => editSessionDate(S.sessionById(d.id));
 A.histMenu = (d) => {
   const s = S.sessionById(d.id);
   actionSheet({
@@ -1369,31 +1374,60 @@ async function deleteSessionFlow(id) {
   toast('Séance supprimée');
 }
 
-const toLocalInput = (ts) => {
-  const d = new Date(ts);
-  const p = (n) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
-};
+const pad2 = (n) => String(n).padStart(2, '0');
+const toDateInput = (ts) => { const d = new Date(ts); return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`; };
+const toTimeInput = (ts) => { const d = new Date(ts); return `${pad2(d.getHours())}:${pad2(d.getMinutes())}`; };
 
+// Modifier la date, l'heure de début et la durée d'une séance terminée
+// (pour une séance en cours : uniquement l'heure de début, le chrono continue).
 function editSessionDate(s) {
-  const mins = Math.round(((s.endedAt || Date.now()) - s.startedAt) / 60000);
+  const live = s.status === 'active';
+  const mins = Math.max(0, Math.round(((s.endedAt || Date.now()) - s.startedAt) / 60000));
+  const read = (api) => {
+    const [y, mo, da] = (api.q('#sdDate').value || '').split('-').map(Number);
+    const [h, mi] = (api.q('#sdTime').value || '').split(':').map(Number);
+    const start = new Date(y, mo - 1, da, h, mi).getTime();
+    const dur = live ? null : (parseNum(api.q('#sdH').value) ?? 0) * 60 + (parseNum(api.q('#sdM').value) ?? 0);
+    return { start, dur };
+  };
+  const endLine = (api) => {
+    const out = api.q('#sdEnd'); if (!out) return;
+    const { start, dur } = read(api);
+    out.textContent = Number.isFinite(start) && Number.isFinite(dur) && dur > 0
+      ? `Fin : ${fmtDate(start + dur * 60000, { weekday: 'short', day: 'numeric', month: 'short' })} à ${fmtTime(start + dur * 60000)}`
+      : '';
+  };
   openSheet({
-    title: 'Date et durée',
+    title: live ? 'Heure de début' : 'Date et durée',
     cls: 'compact',
     body: `
-      <label class="field"><span>Début</span><input class="input" type="datetime-local" id="sdStart" value="${toLocalInput(s.startedAt)}"></label>
-      <label class="field"><span>Durée (minutes)</span><input class="input" type="text" inputmode="numeric" id="sdDur" value="${mins}"></label>`,
+      <div class="row2">
+        <label class="field"><span>Date</span><input class="input" type="date" id="sdDate" value="${toDateInput(s.startedAt)}" max="${toDateInput(Date.now())}"></label>
+        <label class="field"><span>Début</span><input class="input" type="time" id="sdTime" value="${toTimeInput(s.startedAt)}"></label>
+      </div>
+      ${live ? '<p class="hint">Le chrono de la séance repart de cette heure.</p>' : `
+      <div class="field"><span>Durée</span>
+        <div class="row2 dur-row">
+          <label class="unit-input"><input class="input" type="text" inputmode="numeric" id="sdH" value="${Math.floor(mins / 60)}" aria-label="Heures"><span>h</span></label>
+          <label class="unit-input"><input class="input" type="text" inputmode="numeric" id="sdM" value="${mins % 60}" aria-label="Minutes"><span>min</span></label>
+        </div>
+        <small class="hint" id="sdEnd"></small>
+      </div>`}`,
     footer: '<button class="btn primary block" data-sa="save">Enregistrer</button>',
+    onMount: (api) => {
+      endLine(api);
+      api.el.addEventListener('input', () => endLine(api));
+    },
     actions: {
       save: (d, b, api) => {
-        const start = new Date(api.q('#sdStart').value).getTime();
-        const dur = parseNum(api.q('#sdDur').value);
-        if (!Number.isFinite(start)) { toast('Date invalide'); return; }
-        if (dur == null || dur > 24 * 60) { toast('Durée invalide'); return; }
+        const { start, dur } = read(api);
+        if (!Number.isFinite(start)) { toast('Date ou heure invalide'); return; }
+        if (start > Date.now() + 60000) { toast('La séance ne peut pas commencer dans le futur'); return; }
+        if (!live && (!Number.isFinite(dur) || dur <= 0 || dur > 24 * 60)) { toast('Durée invalide (entre 1 min et 24 h)'); return; }
         s.startedAt = start;
-        s.endedAt = start + Math.round(dur) * 60000;
+        if (!live) s.endedAt = start + Math.round(dur) * 60000;
         S.saveSession(s, true);
-        api.close(); render(); toast('Séance mise à jour');
+        api.close(); render(); toast(live ? 'Heure de début modifiée' : 'Date et durée mises à jour');
       },
     },
   });
